@@ -13,14 +13,17 @@ type RootMediaDirectory struct {
 	RootMediaDirectory     string
 	UnplayedMediaDirectory string
 	PlayedMediaDirectory   string
-	Contents               *MediaDirectory
+	// Optional: if present, original files are downloaded here and processed into Unplayed
+	DownloadedMediaDirectory string
+	Contents                 *MediaDirectory
 }
 
 func ReadMediaDir(root string) (*RootMediaDirectory, error) {
 	media := &RootMediaDirectory{
-		RootMediaDirectory:     root,
-		UnplayedMediaDirectory: filepath.Join(root, "Unplayed"),
-		PlayedMediaDirectory:   filepath.Join(root, "Played"),
+		RootMediaDirectory:       root,
+		UnplayedMediaDirectory:   filepath.Join(root, "Unplayed"),
+		PlayedMediaDirectory:     filepath.Join(root, "Played"),
+		DownloadedMediaDirectory: filepath.Join(root, "Downloaded"),
 	}
 
 	if !IsDir(media.RootMediaDirectory) {
@@ -47,8 +50,20 @@ func (root *RootMediaDirectory) MarkFilePlayed(file *MediaFile) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Path, dest); err != nil {
-		return err
+	// If there's an original downloaded version of the file, that's what gets
+	// kept in Played, and the processed version in Unplayed is discarded
+	downloaded := filepath.Join(root.DownloadedMediaDirectory, file.RelativePath)
+	if IsFile(downloaded) {
+		if err := os.Rename(downloaded, dest); err != nil {
+			return err
+		}
+		if err := os.Remove(file.Path); err != nil {
+			return err
+		}
+	} else {
+		if err := os.Rename(file.Path, dest); err != nil {
+			return err
+		}
 	}
 
 	// Remove the file from our records
@@ -67,6 +82,16 @@ func (root *RootMediaDirectory) MarkFileUnplayed(relativePath string) error {
 	src := filepath.Join(root.PlayedMediaDirectory, relativePath)
 	if !IsFile(src) {
 		return fmt.Errorf("file '%s' not found", src)
+	}
+
+	// If this instance processes downloaded files, return the file to Downloaded
+	// so that it gets reprocessed, rather than putting the original in Unplayed
+	if IsDir(root.DownloadedMediaDirectory) {
+		dest := filepath.Join(root.DownloadedMediaDirectory, relativePath)
+		if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+			return err
+		}
+		return os.Rename(src, dest)
 	}
 
 	dest := filepath.Join(root.UnplayedMediaDirectory, relativePath)

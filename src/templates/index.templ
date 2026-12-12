@@ -44,6 +44,31 @@
         <td class="d-none d-lg-table-cell"></div>
       </tr>
     {{- end -}}
+    {{- if .ShowDirSort -}}
+      <tr class="piaf-dir-sort-header">
+        <td></td>
+        <td>
+          {{- if eq .DirSortOrder "name-asc" -}}
+            <a class="btn btn-link btn-text-link text-start" href="?sort=name-desc">Name <i class="bi bi-caret-up-fill"></i></a>
+          {{- else if eq .DirSortOrder "name-desc" -}}
+            <a class="btn btn-link btn-text-link text-start" href="?sort=name-asc">Name <i class="bi bi-caret-down-fill"></i></a>
+          {{- else -}}
+            <a class="btn btn-link btn-text-link text-start" href="?sort=name-asc">Name</a>
+          {{- end -}}
+        </td>
+        <td class="piaf-fixed-width-numbers">
+          {{- if eq .DirSortOrder "duration-asc" -}}
+            <a class="btn btn-link btn-text-link text-nowrap" href="?sort=duration-desc">Duration <i class="bi bi-caret-up-fill"></i></a>
+          {{- else if eq .DirSortOrder "duration-desc" -}}
+            <a class="btn btn-link btn-text-link text-nowrap" href="?sort=duration-asc">Duration <i class="bi bi-caret-down-fill"></i></a>
+          {{- else -}}
+            <a class="btn btn-link btn-text-link text-nowrap" href="?sort=duration-asc">Duration</a>
+          {{- end -}}
+        </td>
+        <td></td>
+        <td></td>
+      </tr>
+    {{- end -}}
     {{- range .SubDirectories }}
       <tr class="show-if-folders-visible">
         <td>{{/* play button */}}</td>

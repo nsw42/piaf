@@ -29,6 +29,68 @@ const (
 	ViewInFolders ViewStyle = "by-folders"
 )
 
+// DirSortOrder is how sub-directories are ordered on index pages that contain only directories
+type DirSortOrder string
+
+const (
+	DirSortNameAsc      DirSortOrder = "name-asc"
+	DirSortNameDesc     DirSortOrder = "name-desc"
+	DirSortDurationAsc  DirSortOrder = "duration-asc"
+	DirSortDurationDesc DirSortOrder = "duration-desc"
+)
+
+const dirSortCookieName = "piaf-dir-sort"
+
+func isValidDirSortOrder(order string) bool {
+	switch DirSortOrder(order) {
+	case DirSortNameAsc, DirSortNameDesc, DirSortDurationAsc, DirSortDurationDesc:
+		return true
+	}
+	return false
+}
+
+// getDirSortOrder determines the directory sort order from the `sort` query parameter,
+// falling back to the remembered cookie. A valid query parameter is remembered for
+// subsequent pages, so the chosen order persists while navigating between directories.
+func getDirSortOrder(c *gin.Context) DirSortOrder {
+	if order := c.Query("sort"); isValidDirSortOrder(order) {
+		c.SetCookie(dirSortCookieName, order, 60*60*24*365*10, "/", "", false, false)
+		return DirSortOrder(order)
+	}
+	if order, err := c.Cookie(dirSortCookieName); err == nil && isValidDirSortOrder(order) {
+		return DirSortOrder(order)
+	}
+	return DirSortNameAsc
+}
+
+func compareDirNames(a, b *mediadir.MediaDirectory) int {
+	if c := strings.Compare(strings.ToLower(a.Leaf), strings.ToLower(b.Leaf)); c != 0 {
+		return c
+	}
+	return strings.Compare(a.Leaf, b.Leaf)
+}
+
+func sortSubDirectories(subdirs map[string]*mediadir.MediaDirectory, order DirSortOrder) []*mediadir.MediaDirectory {
+	sorted := slices.Collect(maps.Values(subdirs))
+	slices.SortFunc(sorted, func(a, b *mediadir.MediaDirectory) int {
+		switch order {
+		case DirSortNameDesc:
+			return compareDirNames(b, a)
+		case DirSortDurationAsc:
+			if c := a.TotalDurationSeconds - b.TotalDurationSeconds; c != 0 {
+				return c
+			}
+		case DirSortDurationDesc:
+			if c := b.TotalDurationSeconds - a.TotalDurationSeconds; c != 0 {
+				return c
+			}
+		}
+		// Name ascending is both the default and the tie-break for equal durations
+		return compareDirNames(a, b)
+	})
+	return sorted
+}
+
 type GetStatusResponse struct {
 	Status        string   `json:"state"`
 	NowPlaying    *string  `json:"now_playing"`
@@ -329,6 +391,14 @@ func indexPageHandler(c *gin.Context) {
 		filesInViewOrder = mediaDir.SortedFiles
 	}
 
+	// Directory sorting is only offered when there are no files on the page, because
+	// otherwise the column headers would be ambiguous about what they apply to
+	showDirSort := len(filesInViewOrder) == 0 && len(mediaDir.SubDirectories) > 0
+	dirSortOrder := DirSortNameAsc
+	if showDirSort {
+		dirSortOrder = getDirSortOrder(c)
+	}
+
 	pageTemplate, err := getTemplate("index.templ")
 	if err != nil || pageTemplate == nil {
 		log.Println("Unable to read template index.templ", err)
@@ -344,7 +414,9 @@ func indexPageHandler(c *gin.Context) {
 		TemplatePageArgs
 		MarkedPlayed        string
 		PlayedLeaf          string
-		SubDirectories      map[string]*mediadir.MediaDirectory
+		SubDirectories      []*mediadir.MediaDirectory
+		ShowDirSort         bool
+		DirSortOrder        string
 		Files               []*mediadir.MediaFile
 		TotalDurationString string
 		PhoneAddressHistory []string
@@ -360,7 +432,9 @@ func indexPageHandler(c *gin.Context) {
 		},
 		MarkedPlayed:        markedPlayed,
 		PlayedLeaf:          filepath.Base(markedPlayed),
-		SubDirectories:      mediaDir.SubDirectories,
+		SubDirectories:      sortSubDirectories(mediaDir.SubDirectories, dirSortOrder),
+		ShowDirSort:         showDirSort,
+		DirSortOrder:        string(dirSortOrder),
 		Files:               filesInViewOrder,
 		TotalDurationString: mediaDir.TotalDurationString,
 		PhoneAddressHistory: phoneAddressHistory,
